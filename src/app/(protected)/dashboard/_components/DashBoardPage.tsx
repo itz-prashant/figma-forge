@@ -1,6 +1,7 @@
 "use client";
 
 import Input from "@/components/ui/Input";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 type Project = {
@@ -13,6 +14,7 @@ export default function DashboardPage() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
+  const router = useRouter();
 
   const handleCreate = async () => {
     if (!name) return;
@@ -71,6 +73,7 @@ export default function DashboardPage() {
           {projects.map((p) => (
             <div
               key={p.id}
+              onClick={() => router.push(`/project/${p.id}`)}
               className="border p-4 rounded-lg cursor-pointer hover:bg-white hover:text-black"
             >
               <h3 className="font-semibold">{p.title}</h3>

@@ -1,20 +1,22 @@
 "use client";
 
 import { signOut, useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 
 export default function Navbar() {
-    const session = useSession()
+  const session = useSession();
+  const router = useRouter();
   return (
     <div className="w-full border-b px-6 h-[10vh] flex items-center justify-between">
-      
       {/* LEFT */}
-      <h1 className="text-lg font-semibold">
+      <h1
+        onClick={() => router.push("/dashboard")}
+        className="text-lg font-semibold cursor-pointer"
+      >
         FigmaForge
       </h1>
-        
-      <h1>
-{session.data?.user.email}
-      </h1>
+
+      <h1>{session.data?.user.email}</h1>
 
       {/* RIGHT */}
       <button
@@ -23,7 +25,6 @@ export default function Navbar() {
       >
         Logout
       </button>
-      
     </div>
   );
 }
