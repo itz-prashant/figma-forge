@@ -1,0 +1,65 @@
+"use client";
+
+import Input from "@/components/ui/Input";
+import { useState } from "react";
+
+export default function DashboardPage() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="p-6">
+      
+      {/* HEADER */}
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold">Your Projects</h1>
+
+        <button
+          onClick={() => setOpen(true)}
+          className="border px-4 py-2 text-sm cursor-pointer hover:bg-gray-100 hover:text-black"
+        >
+          + New Project
+        </button>
+      </div>
+
+      {/* EMPTY STATE */}
+      <div className="border rounded-lg p-10 text-center text-gray-500">
+        No projects yet 🚀
+      </div>
+
+      {/* TEMP MODAL (basic) */}
+      {open && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center">
+          
+          <div className="bg-white p-6 rounded-lg w-[400px]">
+            <h2 className="text-lg font-semibold mb-4 text-black">
+              Create Project
+            </h2>
+
+            <Input
+              placeholder="Project name"
+              value={"hello"}
+              onChange={()=> console.log("hiii")}
+            />
+
+            <div className="flex  gap-2 mt-4">
+              <button
+                onClick={() => setOpen(false)}
+                className="bg-black text-white px-4 py-2 cursor-pointer"
+              >
+                Cancel
+              </button>
+
+              <button
+                className="bg-black text-white px-4 py-2 cursor-pointer"
+              >
+                Create
+              </button>
+            </div>
+          </div>
+
+        </div>
+      )}
+
+    </div>
+  );
+}
