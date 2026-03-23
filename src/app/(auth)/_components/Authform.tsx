@@ -35,7 +35,7 @@ const Authform = ({type}:Props) => {
           email,
           password,
           redirect: true,
-          callbackUrl: "/",
+          callbackUrl: "/dashboard",
         });
       }
 
@@ -44,7 +44,7 @@ const Authform = ({type}:Props) => {
           email,
           password,
           redirect: true,
-          callbackUrl: "/",
+          callbackUrl: "/dashboard",
         });
 
         if (res?.error) {
