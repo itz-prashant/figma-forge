@@ -1,7 +1,7 @@
 "use client";
 
 import Input from "@/components/ui/Input";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Project = {
   id: string;
@@ -33,6 +33,19 @@ export default function DashboardPage() {
     setName("");
     setOpen(false);
   };
+
+  useEffect(() => {
+  const fetchProjects = async () => {
+    const res = await fetch("/api/project");
+    const data = await res.json();
+
+    if (res.ok) {
+      setProjects(data);
+    }
+  };
+
+  fetchProjects();
+}, []);
 
   return (
     <div className="p-6">
