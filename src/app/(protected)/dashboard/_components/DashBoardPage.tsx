@@ -16,6 +16,15 @@ export default function DashboardPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const router = useRouter();
 
+  const fetchProjects = async () => {
+    const res = await fetch("/api/project");
+    const data = await res.json();
+
+    if (res.ok) {
+      setProjects(data);
+    }
+  };
+
   const handleCreate = async () => {
     if (!name) return;
 
@@ -34,20 +43,26 @@ export default function DashboardPage() {
     setProjects((prev) => [...prev, data]);
     setName("");
     setOpen(false);
+
+    await fetchProjects();
   };
 
   useEffect(() => {
-  const fetchProjects = async () => {
-    const res = await fetch("/api/project");
-    const data = await res.json();
+    const load = async () => {
+      try {
+        const res = await fetch("/api/project");
+        const data = await res.json();
 
-    if (res.ok) {
-      setProjects(data);
-    }
-  };
+        if (res.ok) {
+          setProjects(data);
+        }
+      } catch (err) {
+        console.error("Fetch error", err);
+      }
+    };
 
-  fetchProjects();
-}, []);
+    load();
+  }, []);
 
   return (
     <div className="p-6">
