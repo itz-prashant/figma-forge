@@ -1,118 +1,160 @@
-import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/authOptions";
+import { NextRequest } from "next/server";
+import  prisma  from "@/lib/prisma";
+import { runChain } from "@/lib/ai/chain";
+import { buildUserPrompt } from "@/lib/ai/prompt";
 
-// ⚠️ yaha tu apna LLM use karega (temporary mock abhi)
-async function fakeLLMStream(prompt: string) {
-  const text = `
-<div class="flex items-center justify-center h-screen">
-  <button class="bg-blue-500 text-white px-4 py-2 rounded">
-    Click Me
-  </button>
-</div>
-`;
-
-  const encoder = new TextEncoder();
-
-  return new ReadableStream({
-    async start(controller) {
-      for (let i = 0; i < text.length; i++) {
-        const chunk = text[i];
-        controller.enqueue(encoder.encode(chunk));
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      controller.close();
-    },
-  });
-}
-
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-
-    if (!session || !session.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const { pageId } = await req.json();
+    const body = await req.json();
+    const { pageId, message } = body;
 
     if (!pageId) {
-      return NextResponse.json({ error: "Missing pageId" }, { status: 400 });
+      return new Response("Missing pageId", { status: 400 });
     }
 
-    // 🔥 secure fetch
-    const page = await prisma.page.findFirst({
-      where: {
-        id: pageId,
-        project: {
-          userId: session.user.id,
-        },
-      },
+    // 🔥 1. PAGE
+    const page = await prisma.page.findUnique({
+      where: { id: pageId },
+      include: { messages: true },
     });
 
     if (!page) {
-      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+      return new Response("Page not found", { status: 404 });
     }
 
-    // 🧠 prompt build
-    const finalPrompt = `
-You are a senior frontend developer.
+    let userInput = "";
 
-Convert this UI into React + Tailwind.
+    // 🔥 2. FIRST GENERATION
+    if (!message) {
+      userInput = buildUserPrompt({
+        figmaUrl: page.figmaUrl,
+        pageName: page.pageName || "",
+        userMessage: page.prompt || "",
+      });
+    } else {
+      userInput = message;
 
-Figma URL: ${page.figmaUrl}
-Page Name: ${page.pageName || ""}
-User Instruction: ${page.prompt || ""}
+      // save user msg
+      await prisma.message.create({
+        data: {
+          pageId,
+          role: "user",
+          content: message,
+        },
+      });
+    }
 
-Return ONLY code.
-`;
-
-    // 🔥 STREAM START
-    const stream = await fakeLLMStream(finalPrompt);
-
-    // 🔥 collect full response for DB save
-    let fullText = "";
-
-    const reader = stream.getReader();
-    const decoder = new TextDecoder();
-
-    const newStream = new ReadableStream({
-      async start(controller) {
-        while (true) {
-          const { done, value } = await reader.read();
-
-          if (done) break;
-
-          const chunk = decoder.decode(value);
-          fullText += chunk;
-
-          controller.enqueue(value);
-        }
-
-        controller.close();
-
-        // ✅ save final code
-        await prisma.page.update({
-          where: { id: page.id },
-          data: {
-            generatedCode: fullText,
-          },
-        });
-      },
+    // 🔥 3. REFRESH MESSAGES
+    let messages = await prisma.message.findMany({
+      where: { pageId },
+      orderBy: { createdAt: "asc" },
     });
 
-    return new Response(newStream, {
-      headers: {
-        "Content-Type": "text/plain",
-      },
-    });
-  } catch (error) {
-    console.error("GENERATE_ERROR:", error);
+    // 🔥 4. AUTO SUMMARY (REAL WORLD)
+    if (messages.length > 12) {
+      const oldMessages = messages.slice(0, messages.length - 6);
 
-    return NextResponse.json(
-      { error: "Something went wrong" },
-      { status: 500 }
+      const summaryPrompt = `
+Summarize this conversation for future context.
+Focus on:
+- UI structure
+- components created
+- design decisions
+
+${oldMessages.map(m => `${m.role}: ${m.content}`).join("\n")}
+      `;
+
+      const summary = await runChain([
+        { role: "user", content: summaryPrompt },
+      ]);
+
+      await prisma.page.update({
+        where: { id: pageId },
+        data: { summary },
+      });
+
+      // delete old messages
+      const idsToDelete = oldMessages.map(m => m.id);
+
+      await prisma.message.deleteMany({
+        where: { id: { in: idsToDelete } },
+      });
+
+      // reload messages
+      messages = await prisma.message.findMany({
+        where: { pageId },
+        orderBy: { createdAt: "asc" },
+      });
+    }
+
+    // 🔥 5. BUILD FINAL CONTEXT
+    const finalMessages = [];
+
+    // 👉 add summary
+    if (page.summary) {
+      finalMessages.push({
+        role: "user",
+        content: `Previous context:\n${page.summary}`,
+      });
+    }
+
+    // 👉 recent messages
+    finalMessages.push(
+      ...messages.map((m) => ({
+        role: m.role as "user" | "assistant",
+        content: m.content,
+      }))
     );
+
+    // 👉 new input
+    finalMessages.push({
+      role: "user",
+      content: userInput,
+    });
+
+    // 🔥 6. LLM CALL
+    const encoder = new TextEncoder();
+
+const stream = new ReadableStream({
+  async start(controller) {
+    let fullResponse = "";
+
+    const result = await runChain(finalMessages); // 👈 abhi simple rakhte hain
+
+    // simulate streaming (later real streaming karenge)
+    for (let i = 0; i < result.length; i++) {
+      const chunk = result[i];
+      fullResponse += chunk;
+
+      controller.enqueue(encoder.encode(chunk));
+
+      await new Promise((r) => setTimeout(r, 5)); // typing effect
+    }
+
+    // save final
+    await prisma.message.create({
+      data: {
+        pageId,
+        role: "assistant",
+        content: fullResponse,
+      },
+    });
+
+    await prisma.page.update({
+      where: { id: pageId },
+      data: {
+        generatedCode: fullResponse,
+      },
+    });
+
+    controller.close();
+  },
+});
+
+    return new Response(stream);
+
+  } catch (err) {
+    console.error(err);
+    return new Response("error", { status: 500 });
   }
 }

@@ -5,11 +5,12 @@
 
 generator client {
   provider = "prisma-client"
-  output   = "../src/generated/prisma"
+   output   = "../src/generated"
 }
 
 datasource db {
   provider = "postgresql"
+   url      = env("DATABASE_URL")
 }
 
 model User {
@@ -39,6 +40,20 @@ model Page {
   pageName      String?   // optional
   prompt        String?   // optional
   generatedCode String?
+  summary String?
+  messages Message[]
 
   createdAt   DateTime @default(now())
+}
+
+model Message {
+  id        String   @id @default(cuid())
+
+  pageId String
+  page   Page @relation(fields: [pageId], references: [id])
+
+  role    String   // "user" | "assistant"
+  content String
+
+  createdAt DateTime @default(now())
 }

@@ -100,6 +100,7 @@ const ProjectPage = ({ projectId }: Props) => {
         if (!reader) return;
 
         let done = false;
+        
 
         while (!done) {
           const { value, done: doneReading } = await reader.read();
