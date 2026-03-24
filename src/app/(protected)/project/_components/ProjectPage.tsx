@@ -12,6 +12,7 @@ type PageType = {
   figmaUrl: string;
   pageName?: string;
   prompt?: string;
+  generatedCode?: string;
 };
 
 const ProjectPage = ({ projectId }: Props) => {
@@ -20,32 +21,28 @@ const ProjectPage = ({ projectId }: Props) => {
   const [pageName, setPageName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [selectedPage, setSelectedPage] = useState<PageType | null>(null);
+  const [generatedCode, setGeneratedCode] = useState("");
 
-  // ✅ reusable fetch
+  // ✅ FETCH PAGES
   const fetchPages = async () => {
     const res = await fetch(`/api/page?projectId=${projectId}`);
     const data = await res.json();
 
     if (res.ok) {
       setPages(data);
+
+      // auto select first page (refresh case)
+      if (!selectedPage && data.length > 0) {
+        setSelectedPage(data[0]);
+      }
     }
   };
 
-  // ✅ initial load
+  // ✅ INITIAL LOAD (FIXED)
   useEffect(() => {
     const load = async () => {
-      try {
-        const res = await fetch(`/api/page?projectId=${projectId}`);
-        const data = await res.json();
-
-        if (res.ok) {
-          setPages(data);
-        }
-      } catch (err) {
-        console.error("Fetch error", err);
-      }
+      await fetchPages();
     };
-
     load();
   }, [projectId]);
 
@@ -75,11 +72,118 @@ const ProjectPage = ({ projectId }: Props) => {
     setPageName("");
     setPrompt("");
 
-    // 🔥 IMPORTANT FIX (UI instantly update)
-    await fetchPages();
-
+    // instant UI update
+    setPages((prev) => [data, ...prev]);
     setSelectedPage(data);
   };
+
+  // ✅ SHOW EXISTING CODE (FIXED)
+  useEffect(() => {
+    if (!selectedPage) return;
+
+    if (selectedPage.generatedCode) return;
+
+    const generate = async () => {
+      try {
+        let result = "";
+
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          body: JSON.stringify({
+            pageId: selectedPage.id,
+          }),
+        });
+
+        const reader = res.body?.getReader();
+        const decoder = new TextDecoder();
+
+        if (!reader) return;
+
+        let done = false;
+
+        while (!done) {
+          const { value, done: doneReading } = await reader.read();
+
+          done = doneReading;
+
+          const chunk = decoder.decode(value);
+          result += chunk;
+
+          // 🔥 DIRECT pages update (NO separate state)
+          setPages((prev) =>
+            prev.map((p) =>
+              p.id === selectedPage.id ? { ...p, generatedCode: result } : p
+            )
+          );
+
+          // 🔥 also update selectedPage
+          setSelectedPage((prev) =>
+            prev ? { ...prev, generatedCode: result } : prev
+          );
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+
+    generate();
+  }, [selectedPage]);
+
+  // 🔥 GENERATE ONLY IF NO CODE
+  useEffect(() => {
+    if (!selectedPage) return;
+
+    // already generated → skip
+    if (selectedPage.generatedCode) return;
+
+    const generate = async () => {
+      try {
+        setGeneratedCode("");
+
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          body: JSON.stringify({
+            pageId: selectedPage.id,
+          }),
+        });
+
+        const reader = res.body?.getReader();
+        const decoder = new TextDecoder();
+
+        if (!reader) return;
+
+        let done = false;
+        let result = "";
+
+        while (!done) {
+          const { value, done: doneReading } = await reader.read();
+
+          done = doneReading;
+
+          const chunk = decoder.decode(value);
+          result += chunk;
+
+          setGeneratedCode(result);
+        }
+
+        // update selected page locally
+        setSelectedPage((prev) =>
+          prev ? { ...prev, generatedCode: result } : prev
+        );
+
+        // update list
+        setPages((prev) =>
+          prev.map((p) =>
+            p.id === selectedPage.id ? { ...p, generatedCode: result } : p
+          )
+        );
+      } catch (err) {
+        console.error(err);
+      }
+    };
+
+    generate();
+  }, [selectedPage]);
 
   return (
     <div className="h-full flex">
@@ -87,7 +191,6 @@ const ProjectPage = ({ projectId }: Props) => {
       <div className="w-[30%] border-r p-4 flex flex-col gap-4">
         <h2 className="text-lg font-semibold">Add URL</h2>
 
-        {/* URL input */}
         <input
           placeholder="Figma URL"
           value={figmaUrl}
@@ -95,7 +198,6 @@ const ProjectPage = ({ projectId }: Props) => {
           className="border p-2 rounded-md text-sm"
         />
 
-        {/* Page name */}
         <input
           placeholder="Page Name (optional)"
           value={pageName}
@@ -103,7 +205,6 @@ const ProjectPage = ({ projectId }: Props) => {
           className="border p-2 rounded-md text-sm"
         />
 
-        {/* Prompt */}
         <textarea
           placeholder="Describe UI (optional)"
           className="border p-2 rounded-md text-sm h-24"
@@ -111,7 +212,6 @@ const ProjectPage = ({ projectId }: Props) => {
           onChange={(e) => setPrompt(e.target.value)}
         />
 
-        {/* Button */}
         <Button onClick={handleAdd}>Create Page</Button>
 
         {/* LIST */}
@@ -122,22 +222,13 @@ const ProjectPage = ({ projectId }: Props) => {
             {pages.map((p) => (
               <div
                 key={p.id}
-                onClick={() => setSelectedPage(p)} // click select
+                onClick={() => setSelectedPage(p)}
                 className={`border p-2 rounded-md text-xs cursor-pointer ${
                   selectedPage?.id === p.id ? "bg-neutral-600 text-white" : ""
                 }`}
               >
-                {p.pageName && (
-                  <p className="text-white">Page: {p.pageName}</p>
-                )}
-
+                {p.pageName && <p className="text-white">Page: {p.pageName}</p>}
                 <p className="truncate">{p.figmaUrl}</p>
-
-                {/* {p.prompt && (
-                  <p className="text-gray-400 line-clamp-2">
-                    {p.prompt}
-                  </p>
-                )} */}
               </div>
             ))}
           </div>
@@ -160,17 +251,16 @@ const ProjectPage = ({ projectId }: Props) => {
               <p className="text-xs truncate">{selectedPage.figmaUrl}</p>
             </div>
 
-            {/* CODE BLOCK */}
-            <div className="border rounded-lg flex-1 p-4 overflow-auto bg-black text-green-400 text-sm">
-              {/* abhi dummy */}
-              <pre>
-                {`// Generated code will come here export default function Component() {
-                return <div>Hello UI</div>;
-              }`}
-              </pre>
+            {/* CODE */}
+            <div className="border rounded-lg flex-1 p-4 overflow-auto bg-black text-green-400 text-sm min-h-fit">
+              {!selectedPage.generatedCode ? (
+                <p>Thinking...</p>
+              ) : (
+                <pre>{selectedPage.generatedCode}</pre>
+              )}
             </div>
 
-            {/* CHAT INPUT (future) */}
+            {/* CHAT INPUT */}
             <div className="border p-2 rounded-lg flex gap-2">
               <input
                 placeholder="Ask to modify UI..."

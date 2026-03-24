@@ -35,9 +35,10 @@ model Page {
   projectId   String
   project     Project  @relation(fields: [projectId], references: [id])
 
-  figmaUrl    String
-  pageName  String?   // optional
-  prompt      String?   // optional
+  figmaUrl      String
+  pageName      String?   // optional
+  prompt        String?   // optional
+  generatedCode String?
 
   createdAt   DateTime @default(now())
 }
